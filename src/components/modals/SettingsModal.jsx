@@ -1,0 +1,220 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X, Sun, Moon, Database, Trash2, Download, Globe, AtSign } from 'lucide-react';
+import { CURRENCIES } from '../../utils/constants';
+import { exportTransactionsToCsv } from '../../utils/csvExport';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  settings,
+  onUpdateSettings,
+  onToggleTheme,
+  onToggleSampleData,
+  onClearAllData,
+  transactions,
+}) {
+  const isMobile = useMediaQuery('(max-width: 639px)');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setConfirmClear(false);
+      return;
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-modal-title"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
+          />
+
+          <motion.div
+            initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 12 }}
+            animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', damping: 28, stiffness: 360 }}
+            className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-modal border border-border-subtle bg-surface-elevated p-5 sm:p-6 shadow-modal pb-safe"
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-strong sm:hidden" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 id="settings-modal-title" className="text-base font-semibold text-ink-primary">
+                  Settings & Preferences
+                </h2>
+                <p className="text-xs text-ink-secondary">
+                  Stored locally via storageService
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close settings"
+                className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {/* Currency Switcher */}
+              <div className="rounded-xl border border-border-subtle bg-surface-subtle/50 p-3.5">
+                <label
+                  htmlFor="currency-select"
+                  className="flex items-center gap-2 text-xs font-medium text-ink-secondary"
+                >
+                  <Globe className="h-3.5 w-3.5 text-accent-primary" />
+                  Display Currency & Locale
+                </label>
+                <select
+                  id="currency-select"
+                  value={settings.currency}
+                  onChange={(e) => onUpdateSettings({ currency: e.target.value })}
+                  className="mt-2 w-full rounded-control border border-border-subtle bg-surface px-3 py-2 text-sm font-medium text-ink-primary focus:border-accent-primary focus:outline-none"
+                >
+                  {Object.values(CURRENCIES).map((curr) => (
+                    <option key={curr.code} value={curr.code}>
+                      {curr.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* UPI ID for Payment Reminders */}
+              <div className="rounded-xl border border-border-subtle bg-surface-subtle/50 p-3.5">
+                <label
+                  htmlFor="upi-id-input"
+                  className="flex items-center gap-2 text-xs font-medium text-ink-secondary"
+                >
+                  <AtSign className="h-3.5 w-3.5 text-accent-secondary" />
+                  Your UPI ID (for reminder messages)
+                </label>
+                <input
+                  id="upi-id-input"
+                  type="text"
+                  placeholder="e.g. yourname@okaxis"
+                  value={settings.upiId || ''}
+                  onChange={(e) => onUpdateSettings({ upiId: e.target.value })}
+                  className="mt-2 w-full rounded-control border border-border-subtle bg-surface px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent-primary focus:outline-none"
+                />
+              </div>
+
+              {/* Theme Toggle */}
+              <div className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-subtle/50 px-3.5 py-3">
+                <div className="flex items-center gap-2.5">
+                  {settings.theme === 'dark' ? (
+                    <Moon className="h-4 w-4 text-accent-secondary" />
+                  ) : (
+                    <Sun className="h-4 w-4 text-status-warning" />
+                  )}
+                  <div>
+                    <p className="text-xs font-semibold text-ink-primary">Appearance</p>
+                    <p className="text-[11px] text-ink-secondary">
+                      {settings.theme === 'dark' ? 'Obsidian Dark Mode' : 'Crisp Light Mode'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="rounded-control border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-border-strong"
+                >
+                  Switch to {settings.theme === 'dark' ? 'Light' : 'Dark'}
+                </button>
+              </div>
+
+              {/* Sample Data Toggle */}
+              <div className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-subtle/50 px-3.5 py-3">
+                <div className="flex items-center gap-2.5">
+                  <Database className="h-4 w-4 text-accent-secondary" />
+                  <div>
+                    <p className="text-xs font-semibold text-ink-primary">Sample Dataset</p>
+                    <p className="text-[11px] text-ink-secondary">
+                      45-day realistic INR transactions
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleSampleData}
+                  className={`rounded-control px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    settings.sampleDataLoaded
+                      ? 'bg-accent-secondary-tint text-accent-secondary border border-accent-secondary/30'
+                      : 'border border-border-subtle bg-surface text-ink-primary hover:border-border-strong'
+                  }`}
+                >
+                  {settings.sampleDataLoaded ? 'Clear Sample' : 'Load Sample'}
+                </button>
+              </div>
+
+              {/* Data Export & Reset */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+                <button
+                  type="button"
+                  disabled={transactions.length === 0}
+                  onClick={() =>
+                    exportTransactionsToCsv(transactions, settings.currency, 'ledgr-full-export')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-control border border-border-subtle bg-surface-subtle px-3 py-2 text-xs font-medium text-ink-primary hover:border-border-strong disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5 text-accent-primary" />
+                  Export All CSV ({transactions.length})
+                </button>
+
+                {!confirmClear ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    className="inline-flex items-center gap-1.5 rounded-control px-3 py-2 text-xs font-medium text-status-danger hover:bg-status-danger-tint"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Reset All Data
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearAllData();
+                        setConfirmClear(false);
+                        onClose();
+                      }}
+                      className="rounded-control bg-status-danger px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Confirm Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="rounded-control border border-border-subtle px-2.5 py-1.5 text-xs text-ink-secondary"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}
