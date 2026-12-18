@@ -161,19 +161,45 @@ export async function handleSyncRequest(request, deps = {}) {
   }
 
   const action = body?.action || 'pull';
-  const workspaceKey = hashSyncPin(pin);
+  const lowerPin = pin.toLowerCase();
+  const firstCapPin = lowerPin.charAt(0).toUpperCase() + lowerPin.slice(1);
+  const primaryKey = hashSyncPin(lowerPin);
+  const candidateKeys = Array.from(
+    new Set([
+      primaryKey,
+      hashSyncPin(pin),
+      hashSyncPin(firstCapPin),
+    ])
+  );
 
   try {
     const sql = deps.getSql ? deps.getSql() : getSql();
     await (deps.ensureSchema ? deps.ensureSchema(sql) : ensureSchema(sql));
 
-    const rows = await sql`
-      SELECT workspace_key, transactions, receivables, budgets, settings, version, updated_at
-      FROM ledgr_workspaces
-      WHERE workspace_key = ${workspaceKey}
-      LIMIT 1
-    `;
-    const existing = rows[0] || null;
+    const rows =
+      candidateKeys.length > 1
+        ? await sql`
+            SELECT workspace_key, transactions, receivables, budgets, settings, version, updated_at
+            FROM ledgr_workspaces
+            WHERE workspace_key = ANY(${candidateKeys})
+          `
+        : await sql`
+            SELECT workspace_key, transactions, receivables, budgets, settings, version, updated_at
+            FROM ledgr_workspaces
+            WHERE workspace_key = ${primaryKey}
+            LIMIT 1
+          `;
+
+    // Prefer a workspace that actually has user data if both case variants exist
+    const scoreRow = (r) =>
+      parseArray(r?.transactions).length + parseArray(r?.receivables).length;
+    const sortedRows = [...rows].sort((a, b) => {
+      const diff = scoreRow(b) - scoreRow(a);
+      if (diff !== 0) return diff;
+      return a.workspace_key === primaryKey ? -1 : 1;
+    });
+    const existing = sortedRows[0] || null;
+    const activeKey = existing?.workspace_key || primaryKey;
 
     if (action === 'pull') {
       if (!existing) {
@@ -200,7 +226,7 @@ export async function handleSyncRequest(request, deps = {}) {
         const inserted = await sql`
           INSERT INTO ledgr_workspaces (workspace_key, transactions, receivables, budgets, settings, version)
           VALUES (
-            ${workspaceKey},
+            ${activeKey},
             ${JSON.stringify(incomingPayload.transactions)}::jsonb,
             ${JSON.stringify(incomingPayload.receivables)}::jsonb,
             ${JSON.stringify(incomingPayload.budgets)}::jsonb,
@@ -235,7 +261,7 @@ export async function handleSyncRequest(request, deps = {}) {
             settings = ${JSON.stringify(merged.settings)}::jsonb,
             version = version + 1,
             updated_at = NOW()
-          WHERE workspace_key = ${workspaceKey}
+          WHERE workspace_key = ${activeKey}
           RETURNING transactions, receivables, budgets, settings, version, updated_at
         `;
         const row = updated[0];
@@ -262,7 +288,7 @@ export async function handleSyncRequest(request, deps = {}) {
         const inserted = await sql`
           INSERT INTO ledgr_workspaces (workspace_key, transactions, receivables, budgets, settings, version)
           VALUES (
-            ${workspaceKey},
+            ${activeKey},
             ${JSON.stringify(incomingPayload.transactions)}::jsonb,
             ${JSON.stringify(incomingPayload.receivables)}::jsonb,
             ${JSON.stringify(incomingPayload.budgets)}::jsonb,
@@ -304,7 +330,7 @@ export async function handleSyncRequest(request, deps = {}) {
           settings = ${JSON.stringify(incomingPayload.settings)}::jsonb,
           version = version + 1,
           updated_at = NOW()
-        WHERE workspace_key = ${workspaceKey}
+        WHERE workspace_key = ${activeKey}
         RETURNING version, updated_at
       `;
       return jsonResponse({

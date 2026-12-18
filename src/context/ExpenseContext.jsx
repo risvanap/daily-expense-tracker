@@ -148,15 +148,22 @@ export function ExpenseProvider({ children }) {
     }
     function handleVisibility() {
       if (document.visibilityState === 'visible') {
-        if (Date.now() - lastPulledAtRef.current > 8000 || cloudSyncService.hasPendingChanges()) {
+        if (Date.now() - lastPulledAtRef.current > 2000 || cloudSyncService.hasPendingChanges()) {
           pullOrFlushOnLoad(syncPin);
         }
       }
     }
+    function handleFocus() {
+      if (Date.now() - lastPulledAtRef.current > 2000 || cloudSyncService.hasPendingChanges()) {
+        pullOrFlushOnLoad(syncPin);
+      }
+    }
     window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [syncPin, pullOrFlushOnLoad]);

@@ -42,15 +42,15 @@ export function TopHeader({
   });
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border-subtle bg-canvas/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border-subtle bg-canvas/85 px-3 backdrop-blur-md sm:px-6 lg:px-8">
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
         {/* Mobile brand mark */}
         <div className="flex md:hidden h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-primary-tint border border-accent-primary/25 text-accent-primary">
           <Wallet className="h-4 w-4" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-lg sm:text-[22px] font-semibold tracking-[-0.02em] text-ink-primary truncate">
+            <h1 className="text-base sm:text-[22px] font-semibold tracking-[-0.02em] text-ink-primary truncate">
               {meta.title}
             </h1>
             <span className="hidden sm:inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums">
@@ -63,7 +63,7 @@ export function TopHeader({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* Cloud Sync Pill */}
         <button
           type="button"
@@ -77,7 +77,7 @@ export function TopHeader({
               ? 'Sync error — click to retry'
               : 'Set Sync PIN / Code for permanent cloud backup'
           }
-          className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-medium transition-colors ${
+          className={`inline-flex h-8 sm:h-9 items-center gap-1.5 rounded-control border px-2 sm:px-2.5 text-xs font-medium transition-colors ${
             syncStatus === 'synced'
               ? 'border-accent-primary/30 bg-accent-primary-tint text-accent-primary hover:bg-accent-primary/15'
               : syncStatus === 'syncing'
@@ -111,7 +111,7 @@ export function TopHeader({
           onClick={() => onSelectView('reports')}
           aria-label="Open Reports"
           title="Reports (PDF & Word)"
-          className={`inline-flex md:hidden h-9 w-9 items-center justify-center rounded-control border transition-colors ${
+          className={`inline-flex md:hidden h-8 w-8 items-center justify-center rounded-control border transition-colors ${
             activeView === 'reports'
               ? 'border-accent-primary/40 bg-accent-primary-tint text-accent-primary'
               : 'border-border-subtle bg-surface text-ink-secondary hover:text-ink-primary'
@@ -125,7 +125,7 @@ export function TopHeader({
           type="button"
           onClick={onToggleTheme}
           aria-label="Toggle color theme"
-          className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-control border border-border-subtle bg-surface text-ink-secondary transition-colors hover:text-ink-primary"
+          className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-control border border-border-subtle bg-surface text-ink-secondary transition-colors hover:text-ink-primary"
         >
           {theme === 'dark' ? <Sun className="h-4 w-4 text-status-warning" /> : <Moon className="h-4 w-4 text-accent-secondary" />}
         </button>
@@ -134,7 +134,7 @@ export function TopHeader({
           type="button"
           onClick={onOpenSettings}
           aria-label="Open settings"
-          className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-control border border-border-subtle bg-surface text-ink-secondary transition-colors hover:text-ink-primary"
+          className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-control border border-border-subtle bg-surface text-ink-secondary transition-colors hover:text-ink-primary"
         >
           <Settings className="h-4 w-4" />
         </button>

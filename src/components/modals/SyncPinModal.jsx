@@ -58,16 +58,18 @@ export function SyncPinModal({
     setLocalMsg('');
     try {
       const res = await onConnectPin(clean, { mergeLocal });
+      const txLen = res?.data?.transactions?.length ?? 0;
+      const dueLen = res?.data?.receivables?.length ?? 0;
       if (res?.status === 'created') {
-        setLocalMsg('Cloud workspace created and synced to Neon Postgres!');
+        setLocalMsg(`New workspace created (${txLen} txns, ${dueLen} dues).`);
       } else if (res?.status === 'merged') {
-        setLocalMsg('Cloud & local entries merged and saved!');
+        setLocalMsg(`Merged & saved (${txLen} txns, ${dueLen} dues)!`);
       } else {
-        setLocalMsg('Synced with Neon Postgres!');
+        setLocalMsg(`Loaded ${txLen} txns & ${dueLen} dues from cloud!`);
       }
       setTimeout(() => {
         onClose();
-      }, 650);
+      }, 900);
     } catch (err) {
       setLocalErr(err?.message || 'Could not connect to cloud sync.');
     } finally {
@@ -196,6 +198,9 @@ export function SyncPinModal({
                     id="sync-pin-input"
                     type={showPin ? 'text' : 'password'}
                     autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="e.g. risvan-2026 or 482910"
                     value={draftPin}
                     onChange={(e) => {
