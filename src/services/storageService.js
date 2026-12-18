@@ -9,6 +9,7 @@ const STORAGE_KEYS = {
 };
 
 const CURRENT_SCHEMA_VERSION = '1';
+let lastStorageError = null;
 
 function readJson(key, fallback) {
   try {
@@ -24,8 +25,10 @@ function readJson(key, fallback) {
 function writeJson(key, value) {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    lastStorageError = null;
     return true;
   } catch (err) {
+    lastStorageError = err?.name === 'QuotaExceededError' ? 'quota_exceeded' : 'storage_blocked';
     console.error(`[storageService] Failed writing key "${key}":`, err);
     return false;
   }
@@ -38,19 +41,43 @@ export function generateId(prefix = 'txn') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export { STORAGE_KEYS };
+
 /**
  * Clean storage abstraction layer.
  * Swapping localStorage for Firebase or Supabase only requires updating this module.
  */
 export const storageService = {
+  isAvailable() {
+    try {
+      const testKey = '__det_storage_test__';
+      window.localStorage.setItem(testKey, '1');
+      window.localStorage.removeItem(testKey);
+      return true;
+    } catch {
+      lastStorageError = 'storage_blocked';
+      return false;
+    }
+  },
+
+  getLastError() {
+    return lastStorageError;
+  },
+
   init() {
     try {
+      const testKey = '__det_storage_test__';
+      window.localStorage.setItem(testKey, '1');
+      window.localStorage.removeItem(testKey);
       const version = window.localStorage.getItem(STORAGE_KEYS.SCHEMA_VERSION);
       if (!version) {
         window.localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, CURRENT_SCHEMA_VERSION);
       }
+      lastStorageError = null;
+      return true;
     } catch {
-      // Ignore storage initialization failures in restricted environments
+      lastStorageError = 'storage_blocked';
+      return false;
     }
   },
 
@@ -216,12 +243,68 @@ export const storageService = {
     return removed;
   },
 
+  exportBackup() {
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      transactions: this.getTransactions(),
+      receivables: this.getReceivables(),
+      budgets: this.getBudgets(),
+      settings: this.getSettings(),
+    };
+  },
+
+  importBackup(payload) {
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('Invalid backup file format');
+    }
+
+    const nextTransactions = Array.isArray(payload.transactions)
+      ? payload.transactions.filter((t) => t && typeof t === 'object' && t.amount !== undefined && t.date)
+      : this.getTransactions();
+
+    const nextReceivables = Array.isArray(payload.receivables)
+      ? payload.receivables.filter((r) => r && typeof r === 'object' && r.personName)
+      : this.getReceivables();
+
+    const nextBudgets =
+      payload.budgets && typeof payload.budgets === 'object'
+        ? {
+            monthlyTotal: Number(payload.budgets.monthlyTotal ?? DEFAULT_BUDGETS.monthlyTotal),
+            categories: {
+              ...DEFAULT_BUDGETS.categories,
+              ...(payload.budgets.categories || {}),
+            },
+            updatedAt: new Date().toISOString(),
+          }
+        : this.getBudgets();
+
+    const nextSettings =
+      payload.settings && typeof payload.settings === 'object'
+        ? { ...DEFAULT_SETTINGS, ...this.getSettings(), ...payload.settings }
+        : this.getSettings();
+
+    const ok1 = writeJson(STORAGE_KEYS.TRANSACTIONS, nextTransactions);
+    const ok2 = writeJson(STORAGE_KEYS.RECEIVABLES, nextReceivables);
+    const ok3 = writeJson(STORAGE_KEYS.BUDGETS, nextBudgets);
+    const ok4 = writeJson(STORAGE_KEYS.SETTINGS, nextSettings);
+
+    return {
+      ok: ok1 && ok2 && ok3 && ok4,
+      transactions: nextTransactions,
+      receivables: nextReceivables,
+      budgets: nextBudgets,
+      settings: nextSettings,
+    };
+  },
+
   clearAll() {
     try {
       window.localStorage.removeItem(STORAGE_KEYS.TRANSACTIONS);
       window.localStorage.removeItem(STORAGE_KEYS.RECEIVABLES);
       window.localStorage.removeItem(STORAGE_KEYS.BUDGETS);
       window.localStorage.removeItem(STORAGE_KEYS.SETTINGS);
+      lastStorageError = null;
     } catch {
       // Ignore
     }

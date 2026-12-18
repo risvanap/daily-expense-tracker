@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { AlertTriangle } from 'lucide-react';
 import { ExpenseProvider, useExpenses } from './context/ExpenseContext';
 import { AppShell } from './components/layout/AppShell';
 import { KpiBentoGrid } from './components/dashboard/KpiBentoGrid';
@@ -25,6 +26,8 @@ function ExpenseTrackerWorkspace() {
     receivables,
     budgets,
     settings,
+    storageReady,
+    storageError,
     toast,
     triggerUndo,
     dismissToast,
@@ -40,6 +43,7 @@ function ExpenseTrackerWorkspace() {
     toggleTheme,
     toggleSidebar,
     toggleSampleData,
+    importBackupData,
     clearAllData,
   } = useExpenses();
 
@@ -79,6 +83,22 @@ function ExpenseTrackerWorkspace() {
         onOpenQuickAdd={() => setQuickAddOpen(true)}
         onOpenSettings={() => setSettingsModalOpen(true)}
       >
+        {(!storageReady || storageError) && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2.5 rounded-xl border border-status-warning/40 bg-status-warning/10 px-4 py-3 text-xs text-ink-primary"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+            <div>
+              <p className="font-semibold">Browser storage is restricted</p>
+              <p className="mt-0.5 text-ink-secondary">
+                {storageError === 'quota_exceeded'
+                  ? 'Local storage quota is full. Export a JSON backup in Settings and clear older entries.'
+                  : 'This browser or Private/Incognito session blocks localStorage, so changes may not persist after reload. Use a normal browser window or download a JSON backup in Settings.'}
+              </p>
+            </div>
+          </div>
+        )}
         {activeView === 'overview' && (
           <div className="space-y-5">
             <KpiBentoGrid
@@ -234,6 +254,7 @@ function ExpenseTrackerWorkspace() {
         onUpdateSettings={updateSettings}
         onToggleTheme={toggleTheme}
         onToggleSampleData={toggleSampleData}
+        onImportBackup={importBackupData}
         onClearAllData={clearAllData}
         transactions={transactions}
       />

@@ -316,7 +316,7 @@ export function KpiBentoGrid({ kpis, currency, onEditBudgets, onUpdateMonthlyLim
                   </span>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     autoFocus
                     value={draftValue}

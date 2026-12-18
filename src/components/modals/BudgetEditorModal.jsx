@@ -97,7 +97,7 @@ export function BudgetEditorModal({ isOpen, onClose, budgets, onSave, currency =
                     id="monthly-total-cap"
                     type="number"
                     min="0"
-                    step="100"
+                    step="any"
                     value={monthlyTotal}
                     onChange={(e) => setMonthlyTotal(e.target.value)}
                     className="w-full bg-transparent text-xl font-bold text-ink-primary tabular-nums focus:outline-none"
@@ -134,7 +134,7 @@ export function BudgetEditorModal({ isOpen, onClose, budgets, onSave, currency =
                           <input
                             type="number"
                             min="0"
-                            step="100"
+                            step="any"
                             aria-label={`${cat.label} monthly limit`}
                             value={catLimits[cat.id] ?? 0}
                             onChange={(e) =>

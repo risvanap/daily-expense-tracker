@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { storageService } from '../services/storageService';
+import { storageService, STORAGE_KEYS } from '../services/storageService';
 import {
   createSampleTransactions,
   createSampleReceivables,
@@ -19,6 +19,9 @@ function sortByDateDesc(list) {
 }
 
 export function ExpenseProvider({ children }) {
+  const [storageReady, setStorageReady] = useState(() => storageService.init());
+  const [storageError, setStorageError] = useState(() => storageService.getLastError());
+
   const [transactions, setTransactions] = useState(() => {
     storageService.init();
     return sortByDateDesc(storageService.getTransactions());
@@ -28,6 +31,36 @@ export function ExpenseProvider({ children }) {
   const [settings, setSettings] = useState(() => storageService.getSettings());
 
   const { toast, showUndo, triggerUndo, dismiss: dismissToast } = useUndoToast(5000);
+
+  const syncStorageDiagnostics = useCallback(() => {
+    const err = storageService.getLastError();
+    setStorageError(err);
+    if (err === 'storage_blocked') {
+      setStorageReady(false);
+    } else {
+      setStorageReady(true);
+    }
+  }, []);
+
+  // Cross-tab persistence sync via browser storage event
+  useEffect(() => {
+    function handleStorageChange(e) {
+      if (!e.key || e.key === STORAGE_KEYS.TRANSACTIONS) {
+        setTransactions(sortByDateDesc(storageService.getTransactions()));
+      }
+      if (!e.key || e.key === STORAGE_KEYS.RECEIVABLES) {
+        setReceivables(storageService.getReceivables());
+      }
+      if (!e.key || e.key === STORAGE_KEYS.BUDGETS) {
+        setBudgets(storageService.getBudgets());
+      }
+      if (!e.key || e.key === STORAGE_KEYS.SETTINGS) {
+        setSettings(storageService.getSettings());
+      }
+    }
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   // Sync theme class on <html>
   useEffect(() => {
@@ -41,36 +74,34 @@ export function ExpenseProvider({ children }) {
     }
   }, [settings.theme]);
 
-  const updateSettings = useCallback((patch) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
+  const updateSettings = useCallback(
+    (patch) => {
+      const next = { ...settings, ...patch };
       storageService.saveSettings(next);
-      return next;
-    });
-  }, []);
+      syncStorageDiagnostics();
+      setSettings(next);
+    },
+    [settings, syncStorageDiagnostics]
+  );
 
   const toggleTheme = useCallback(() => {
-    setSettings((prev) => {
-      const nextTheme = prev.theme === 'dark' ? 'light' : 'dark';
-      const next = { ...prev, theme: nextTheme };
-      storageService.saveSettings(next);
-      return next;
-    });
-  }, []);
+    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
+    updateSettings({ theme: nextTheme });
+  }, [settings.theme, updateSettings]);
 
   const toggleSidebar = useCallback(() => {
-    setSettings((prev) => {
-      const next = { ...prev, sidebarCollapsed: !prev.sidebarCollapsed };
-      storageService.saveSettings(next);
-      return next;
-    });
-  }, []);
+    updateSettings({ sidebarCollapsed: !settings.sidebarCollapsed });
+  }, [settings.sidebarCollapsed, updateSettings]);
 
-  const addTransaction = useCallback((payload) => {
-    const created = storageService.addTransaction(payload);
-    setTransactions((prev) => sortByDateDesc([created, ...prev]));
-    return created;
-  }, []);
+  const addTransaction = useCallback(
+    (payload) => {
+      const created = storageService.addTransaction(payload);
+      syncStorageDiagnostics();
+      setTransactions((prev) => sortByDateDesc([created, ...prev]));
+      return created;
+    },
+    [syncStorageDiagnostics]
+  );
 
   const updateTransaction = useCallback(
     (id, patch) => {
@@ -127,16 +158,24 @@ export function ExpenseProvider({ children }) {
     [settings.currency, showUndo]
   );
 
-  const updateBudgets = useCallback((nextBudgets) => {
-    const saved = storageService.saveBudgets(nextBudgets);
-    setBudgets(saved);
-  }, []);
+  const updateBudgets = useCallback(
+    (nextBudgets) => {
+      const saved = storageService.saveBudgets(nextBudgets);
+      syncStorageDiagnostics();
+      setBudgets(saved);
+    },
+    [syncStorageDiagnostics]
+  );
 
-  const addReceivable = useCallback((payload) => {
-    const created = storageService.addReceivable(payload);
-    setReceivables((prev) => [created, ...prev]);
-    return created;
-  }, []);
+  const addReceivable = useCallback(
+    (payload) => {
+      const created = storageService.addReceivable(payload);
+      syncStorageDiagnostics();
+      setReceivables((prev) => [created, ...prev]);
+      return created;
+    },
+    [syncStorageDiagnostics]
+  );
 
   const updateReceivable = useCallback((id, patch) => {
     const updated = storageService.updateReceivable(id, patch);
@@ -239,19 +278,34 @@ export function ExpenseProvider({ children }) {
     setSettings(nextSettings);
   }, [settings, transactions, receivables, budgets.monthlyTotal]);
 
+  const importBackupData = useCallback(
+    (backupPayload) => {
+      const result = storageService.importBackup(backupPayload);
+      syncStorageDiagnostics();
+      setTransactions(sortByDateDesc(result.transactions));
+      setReceivables(result.receivables);
+      setBudgets(result.budgets);
+      setSettings(result.settings);
+      return result;
+    },
+    [syncStorageDiagnostics]
+  );
+
   const clearAllData = useCallback(() => {
     storageService.clearAll();
-    storageService.init();
+    const ok = storageService.init();
+    setStorageReady(ok);
     const freshBudgets = { ...DEFAULT_BUDGETS, categories: { ...DEFAULT_BUDGETS.categories } };
     const freshSettings = { ...DEFAULT_SETTINGS, theme: settings.theme };
     storageService.saveBudgets(freshBudgets);
     storageService.saveSettings(freshSettings);
+    syncStorageDiagnostics();
     setTransactions([]);
     setReceivables([]);
     setBudgets(freshBudgets);
     setSettings(freshSettings);
     dismissToast();
-  }, [settings.theme, dismissToast]);
+  }, [settings.theme, dismissToast, syncStorageDiagnostics]);
 
   const value = useMemo(
     () => ({
@@ -259,6 +313,8 @@ export function ExpenseProvider({ children }) {
       receivables,
       budgets,
       settings,
+      storageReady,
+      storageError,
       toast,
       triggerUndo,
       dismissToast,
@@ -275,6 +331,7 @@ export function ExpenseProvider({ children }) {
       toggleTheme,
       toggleSidebar,
       toggleSampleData,
+      importBackupData,
       clearAllData,
     }),
     [
@@ -282,6 +339,8 @@ export function ExpenseProvider({ children }) {
       receivables,
       budgets,
       settings,
+      storageReady,
+      storageError,
       toast,
       triggerUndo,
       dismissToast,
@@ -298,6 +357,7 @@ export function ExpenseProvider({ children }) {
       toggleTheme,
       toggleSidebar,
       toggleSampleData,
+      importBackupData,
       clearAllData,
     ]
   );

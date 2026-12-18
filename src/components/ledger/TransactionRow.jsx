@@ -92,7 +92,7 @@ export function TransactionRow({ transaction, currency, onUpdate, onDelete }) {
             <label className="sr-only">Amount</label>
             <input
               type="number"
-              step="0.01"
+              step="any"
               min="0.01"
               value={draftAmount}
               onChange={(e) => setDraftAmount(e.target.value)}

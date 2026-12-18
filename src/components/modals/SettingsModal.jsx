@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, Sun, Moon, Database, Trash2, Download, Globe, AtSign } from 'lucide-react';
+import { X, Sun, Moon, Database, Trash2, Download, Upload, Globe, AtSign, HardDrive } from 'lucide-react';
 import { CURRENCIES } from '../../utils/constants';
 import { exportTransactionsToCsv } from '../../utils/csvExport';
+import { storageService } from '../../services/storageService';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 export function SettingsModal({
@@ -12,15 +13,19 @@ export function SettingsModal({
   onUpdateSettings,
   onToggleTheme,
   onToggleSampleData,
+  onImportBackup,
   onClearAllData,
   transactions,
 }) {
   const isMobile = useMediaQuery('(max-width: 639px)');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) {
       setConfirmClear(false);
+      setBackupMessage('');
       return;
     }
     function onKey(e) {
@@ -29,6 +34,38 @@ export function SettingsModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
+
+  function handleDownloadBackup() {
+    const backup = storageService.exportBackup();
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ledgr-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupMessage('Backup downloaded');
+  }
+
+  async function handleRestoreBackup(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const result = onImportBackup?.(parsed);
+      if (result?.ok === false) {
+        setBackupMessage('Imported into session, but browser storage is blocked.');
+      } else {
+        setBackupMessage(
+          `Restored ${result?.transactions?.length ?? 0} transactions & ${result?.receivables?.length ?? 0} dues`
+        );
+      }
+    } catch {
+      setBackupMessage('Invalid backup JSON file');
+    }
+  }
 
   return (
     <AnimatePresence>
@@ -52,7 +89,7 @@ export function SettingsModal({
             animate={isMobile ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
             exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 8 }}
             transition={{ type: 'spring', damping: 28, stiffness: 360 }}
-            className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-modal border border-border-subtle bg-surface-elevated p-5 sm:p-6 shadow-modal pb-safe"
+            className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-modal border border-border-subtle bg-surface-elevated p-5 sm:p-6 shadow-modal pb-safe max-h-[88vh] overflow-y-auto"
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-strong sm:hidden" />
             <div className="flex items-center justify-between">
@@ -163,6 +200,47 @@ export function SettingsModal({
                 >
                   {settings.sampleDataLoaded ? 'Clear Sample' : 'Load Sample'}
                 </button>
+              </div>
+
+              {/* Backup & Transfer JSON */}
+              <div className="rounded-xl border border-border-subtle bg-surface-subtle/50 p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="h-4 w-4 text-accent-primary" />
+                  <div>
+                    <p className="text-xs font-semibold text-ink-primary">Backup &amp; Device Transfer</p>
+                    <p className="text-[11px] text-ink-secondary">
+                      Data saves in this browser&apos;s storage. Export/import JSON to move across devices.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadBackup}
+                    className="inline-flex items-center gap-1.5 rounded-control border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-border-strong"
+                  >
+                    <Download className="h-3.5 w-3.5 text-accent-primary" />
+                    Backup (.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-control border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-border-strong"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-accent-secondary" />
+                    Restore (.json)
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleRestoreBackup}
+                    className="hidden"
+                  />
+                </div>
+                {backupMessage && (
+                  <p className="text-[11px] font-medium text-accent-primary">{backupMessage}</p>
+                )}
               </div>
 
               {/* Data Export & Reset */}
