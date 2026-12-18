@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Sun, Moon, Settings, Wallet, FileBarChart2 } from 'lucide-react';
+import { Plus, Sun, Moon, Settings, Wallet, FileBarChart2, Cloud, CloudOff, RefreshCw } from 'lucide-react';
 
 const VIEW_META = {
   overview: {
@@ -31,6 +31,8 @@ export function TopHeader({
   onToggleTheme,
   onOpenQuickAdd,
   onOpenSettings,
+  onOpenSyncModal,
+  syncStatus = 'unlinked',
   currency,
 }) {
   const meta = VIEW_META[activeView] || VIEW_META.overview;
@@ -62,6 +64,47 @@ export function TopHeader({
       </div>
 
       <div className="flex items-center gap-2">
+        {/* Cloud Sync Pill */}
+        <button
+          type="button"
+          onClick={onOpenSyncModal}
+          title={
+            syncStatus === 'synced'
+              ? 'Synced to Neon Postgres — click to manage Sync PIN'
+              : syncStatus === 'syncing'
+              ? 'Syncing with Neon Postgres...'
+              : syncStatus === 'error'
+              ? 'Sync error — click to retry'
+              : 'Set Sync PIN / Code for permanent cloud backup'
+          }
+          className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-medium transition-colors ${
+            syncStatus === 'synced'
+              ? 'border-accent-primary/30 bg-accent-primary-tint text-accent-primary hover:bg-accent-primary/15'
+              : syncStatus === 'syncing'
+              ? 'border-accent-secondary/30 bg-accent-secondary-tint text-accent-secondary'
+              : syncStatus === 'error'
+              ? 'border-status-warning/40 bg-status-warning/10 text-status-warning'
+              : 'border-border-subtle bg-surface text-ink-secondary hover:border-border-strong hover:text-ink-primary'
+          }`}
+        >
+          {syncStatus === 'syncing' ? (
+            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+          ) : syncStatus === 'error' ? (
+            <CloudOff className="h-3.5 w-3.5" />
+          ) : (
+            <Cloud className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden sm:inline">
+            {syncStatus === 'synced'
+              ? 'Synced'
+              : syncStatus === 'syncing'
+              ? 'Syncing...'
+              : syncStatus === 'error'
+              ? 'Retry Sync'
+              : 'Sync PIN'}
+          </span>
+        </button>
+
         {/* Quick Reports access on mobile */}
         <button
           type="button"

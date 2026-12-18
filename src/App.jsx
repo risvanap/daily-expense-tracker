@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Cloud, X } from 'lucide-react';
 import { ExpenseProvider, useExpenses } from './context/ExpenseContext';
 import { AppShell } from './components/layout/AppShell';
 import { KpiBentoGrid } from './components/dashboard/KpiBentoGrid';
@@ -16,6 +16,7 @@ import { ReportsView } from './components/reports/ReportsView';
 import { QuickAddModal } from './components/modals/QuickAddModal';
 import { BudgetEditorModal } from './components/modals/BudgetEditorModal';
 import { SettingsModal } from './components/modals/SettingsModal';
+import { SyncPinModal } from './components/modals/SyncPinModal';
 import { UndoToast } from './components/ui/UndoToast';
 import { computeDashboardKpis } from './utils/analytics';
 import { useKeyboardShortcut } from './hooks/useKeyboardShortcut';
@@ -28,6 +29,15 @@ function ExpenseTrackerWorkspace() {
     settings,
     storageReady,
     storageError,
+    syncPin,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    syncBannerDismissed,
+    connectSyncPin,
+    forceSyncNow,
+    disconnectSyncPin,
+    dismissSyncBanner,
     toast,
     triggerUndo,
     dismissToast,
@@ -51,8 +61,9 @@ function ExpenseTrackerWorkspace() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
-  const anyModalOpen = quickAddOpen || budgetModalOpen || settingsModalOpen;
+  const anyModalOpen = quickAddOpen || budgetModalOpen || settingsModalOpen || syncModalOpen;
 
   // Global 'N' shortcut to open 3-second Quick-Add
   useKeyboardShortcut(
@@ -82,7 +93,42 @@ function ExpenseTrackerWorkspace() {
         onToggleSampleData={toggleSampleData}
         onOpenQuickAdd={() => setQuickAddOpen(true)}
         onOpenSettings={() => setSettingsModalOpen(true)}
+        onOpenSyncModal={() => setSyncModalOpen(true)}
+        syncStatus={syncStatus}
       >
+        {!syncPin && !syncBannerDismissed && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent-primary/30 bg-accent-primary-tint/50 px-4 py-3 text-xs text-ink-primary">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-accent-primary" />
+              <div>
+                <p className="font-semibold">
+                  Cloud Save Ready — Set your Sync PIN / Code
+                </p>
+                <p className="mt-0.5 text-ink-secondary">
+                  എല്ലാ ദിവസവും മറ്റു device-കളിലും ഡാറ്റ നഷ്ടപ്പെടാതെ Neon Cloud-ൽ സേവ് ചെയ്യാൻ ഒരു Sync PIN സെറ്റ് ചെയ്യുക.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className="rounded-control bg-accent-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-primary-hover"
+              >
+                Set Sync PIN
+              </button>
+              <button
+                type="button"
+                onClick={dismissSyncBanner}
+                aria-label="Dismiss sync prompt"
+                className="rounded-lg p-1 text-ink-muted hover:text-ink-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {(!storageReady || storageError) && (
           <div
             role="alert"
@@ -256,7 +302,22 @@ function ExpenseTrackerWorkspace() {
         onToggleSampleData={toggleSampleData}
         onImportBackup={importBackupData}
         onClearAllData={clearAllData}
+        syncPin={syncPin}
+        syncStatus={syncStatus}
+        onOpenSyncModal={() => setSyncModalOpen(true)}
         transactions={transactions}
+      />
+
+      <SyncPinModal
+        isOpen={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        syncPin={syncPin}
+        syncStatus={syncStatus}
+        syncError={syncError}
+        lastSyncedAt={lastSyncedAt}
+        onConnectPin={connectSyncPin}
+        onForceSync={forceSyncNow}
+        onDisconnectPin={disconnectSyncPin}
       />
 
       <UndoToast toast={toast} onUndo={triggerUndo} onDismiss={dismissToast} />

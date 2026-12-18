@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { storageService, STORAGE_KEYS } from '../services/storageService';
+import { cloudSyncService } from '../services/cloudSyncService';
 import {
   createSampleTransactions,
   createSampleReceivables,
@@ -30,7 +31,40 @@ export function ExpenseProvider({ children }) {
   const [budgets, setBudgets] = useState(() => storageService.getBudgets());
   const [settings, setSettings] = useState(() => storageService.getSettings());
 
+  const [syncPin, setSyncPin] = useState(() => cloudSyncService.getSavedPin());
+  const [syncStatus, setSyncStatus] = useState(() =>
+    cloudSyncService.getSavedPin() ? 'syncing' : 'unlinked'
+  ); // 'unlinked' | 'syncing' | 'synced' | 'error'
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState(() => cloudSyncService.getLastSyncedAt());
+  const [syncBannerDismissed, setSyncBannerDismissed] = useState(() =>
+    cloudSyncService.isBannerDismissed()
+  );
+
+  const [mutationSeq, setMutationSeq] = useState(0);
+  const stateRef = useRef({ transactions, receivables, budgets, settings });
+  stateRef.current = { transactions, receivables, budgets, settings };
+  const pushTimerRef = useRef(null);
+  const pushQueueRef = useRef(Promise.resolve());
+  const lastPulledAtRef = useRef(0);
+
   const { toast, showUndo, triggerUndo, dismiss: dismissToast } = useUndoToast(5000);
+
+  const markMutated = useCallback(() => {
+    if (cloudSyncService.getSavedPin()) {
+      cloudSyncService.setPendingChanges(true);
+    }
+    setMutationSeq((n) => n + 1);
+  }, []);
+
+  const applyCloudSnapshot = useCallback((cloudData) => {
+    if (!cloudData || typeof cloudData !== 'object') return;
+    const restored = storageService.importBackup(cloudData);
+    setTransactions(sortByDateDesc(restored.transactions));
+    setReceivables(restored.receivables);
+    setBudgets(restored.budgets);
+    setSettings(restored.settings);
+  }, []);
 
   const syncStorageDiagnostics = useCallback(() => {
     const err = storageService.getLastError();
@@ -40,6 +74,128 @@ export function ExpenseProvider({ children }) {
     } else {
       setStorageReady(true);
     }
+  }, []);
+
+  const performPush = useCallback(async (pinToUse) => {
+    if (!pinToUse) return;
+    setSyncStatus('syncing');
+    setSyncError('');
+    try {
+      const snapshot = stateRef.current;
+      const result = await cloudSyncService.push(pinToUse, snapshot);
+      if (result?.mergedData) {
+        applyCloudSnapshot(result.mergedData);
+      }
+      setSyncStatus('synced');
+      setLastSyncedAt(result?.updatedAt || cloudSyncService.getLastSyncedAt());
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err?.message || 'Cloud sync failed');
+    }
+  }, [applyCloudSnapshot]);
+
+  // Debounced auto-push to Neon Postgres whenever user mutates data while Sync PIN is linked
+  useEffect(() => {
+    if (mutationSeq === 0 || !syncPin) return;
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = setTimeout(() => {
+      pushQueueRef.current = pushQueueRef.current.then(() => performPush(syncPin));
+    }, 150);
+    return () => {
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    };
+  }, [mutationSeq, syncPin, performPush]);
+
+  const pullOrFlushOnLoad = useCallback(async (pinToUse) => {
+    if (!pinToUse) {
+      setSyncStatus('unlinked');
+      return;
+    }
+    setSyncStatus('syncing');
+    setSyncError('');
+    try {
+      if (cloudSyncService.hasPendingChanges()) {
+        await performPush(pinToUse);
+        lastPulledAtRef.current = Date.now();
+        return;
+      }
+      const res = await cloudSyncService.pull(pinToUse);
+      if (res?.exists && res.data) {
+        applyCloudSnapshot(res.data);
+        setLastSyncedAt(res.updatedAt || cloudSyncService.getLastSyncedAt());
+      } else if (res && !res.exists) {
+        await cloudSyncService.connect(pinToUse, stateRef.current, { mergeLocal: true });
+        setLastSyncedAt(cloudSyncService.getLastSyncedAt());
+      }
+      setSyncStatus('synced');
+      lastPulledAtRef.current = Date.now();
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncError(err?.message || 'Unable to sync with cloud');
+    }
+  }, [applyCloudSnapshot, performPush]);
+
+  // Initial pull when opening app + auto-refresh when tab becomes visible or back online
+  useEffect(() => {
+    if (!syncPin) {
+      setSyncStatus('unlinked');
+      return;
+    }
+    pullOrFlushOnLoad(syncPin);
+
+    function handleOnline() {
+      pullOrFlushOnLoad(syncPin);
+    }
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastPulledAtRef.current > 8000 || cloudSyncService.hasPendingChanges()) {
+          pullOrFlushOnLoad(syncPin);
+        }
+      }
+    }
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [syncPin, pullOrFlushOnLoad]);
+
+  const connectSyncPin = useCallback(
+    async (newPin, { mergeLocal = true } = {}) => {
+      setSyncStatus('syncing');
+      setSyncError('');
+      const res = await cloudSyncService.connect(newPin, stateRef.current, { mergeLocal });
+      if (res?.data) {
+        applyCloudSnapshot(res.data);
+      }
+      const cleanPin = cloudSyncService.getSavedPin();
+      setSyncPin(cleanPin);
+      setSyncStatus('synced');
+      setLastSyncedAt(res?.updatedAt || cloudSyncService.getLastSyncedAt());
+      lastPulledAtRef.current = Date.now();
+      return res;
+    },
+    [applyCloudSnapshot]
+  );
+
+  const forceSyncNow = useCallback(async () => {
+    if (!syncPin) return;
+    await pullOrFlushOnLoad(syncPin);
+  }, [syncPin, pullOrFlushOnLoad]);
+
+  const disconnectSyncPin = useCallback(() => {
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    cloudSyncService.clearSyncSession();
+    setSyncPin('');
+    setSyncStatus('unlinked');
+    setSyncError('');
+    setLastSyncedAt('');
+  }, []);
+
+  const dismissSyncBanner = useCallback(() => {
+    cloudSyncService.dismissBanner();
+    setSyncBannerDismissed(true);
   }, []);
 
   // Cross-tab persistence sync via browser storage event
@@ -80,8 +236,9 @@ export function ExpenseProvider({ children }) {
       storageService.saveSettings(next);
       syncStorageDiagnostics();
       setSettings(next);
+      markMutated();
     },
-    [settings, syncStorageDiagnostics]
+    [settings, syncStorageDiagnostics, markMutated]
   );
 
   const toggleTheme = useCallback(() => {
@@ -98,9 +255,10 @@ export function ExpenseProvider({ children }) {
       const created = storageService.addTransaction(payload);
       syncStorageDiagnostics();
       setTransactions((prev) => sortByDateDesc([created, ...prev]));
+      markMutated();
       return created;
     },
-    [syncStorageDiagnostics]
+    [syncStorageDiagnostics, markMutated]
   );
 
   const updateTransaction = useCallback(
@@ -116,6 +274,7 @@ export function ExpenseProvider({ children }) {
       setTransactions((prev) =>
         sortByDateDesc(prev.map((item) => (item.id === id ? updatedRecord : item)))
       );
+      markMutated();
 
       if (previousSnapshot) {
         const snapshotCopy = { ...previousSnapshot };
@@ -129,11 +288,12 @@ export function ExpenseProvider({ children }) {
               storageService.saveTransactions(restored);
               return restored;
             });
+            markMutated();
           },
         });
       }
     },
-    [transactions, settings.currency, showUndo]
+    [transactions, settings.currency, showUndo, markMutated]
   );
 
   const deleteTransaction = useCallback(
@@ -142,6 +302,7 @@ export function ExpenseProvider({ children }) {
       if (!removed) return;
 
       setTransactions((prev) => prev.filter((item) => item.id !== id));
+      markMutated();
 
       showUndo({
         message: `Deleted ${formatCurrency(removed.amount, settings.currency)} expense`,
@@ -152,10 +313,11 @@ export function ExpenseProvider({ children }) {
             storageService.saveTransactions(restored);
             return restored;
           });
+          markMutated();
         },
       });
     },
-    [settings.currency, showUndo]
+    [settings.currency, showUndo, markMutated]
   );
 
   const updateBudgets = useCallback(
@@ -163,8 +325,9 @@ export function ExpenseProvider({ children }) {
       const saved = storageService.saveBudgets(nextBudgets);
       syncStorageDiagnostics();
       setBudgets(saved);
+      markMutated();
     },
-    [syncStorageDiagnostics]
+    [syncStorageDiagnostics, markMutated]
   );
 
   const addReceivable = useCallback(
@@ -172,16 +335,21 @@ export function ExpenseProvider({ children }) {
       const created = storageService.addReceivable(payload);
       syncStorageDiagnostics();
       setReceivables((prev) => [created, ...prev]);
+      markMutated();
       return created;
     },
-    [syncStorageDiagnostics]
+    [syncStorageDiagnostics, markMutated]
   );
 
-  const updateReceivable = useCallback((id, patch) => {
-    const updated = storageService.updateReceivable(id, patch);
-    if (!updated) return;
-    setReceivables((prev) => prev.map((item) => (item.id === id ? updated : item)));
-  }, []);
+  const updateReceivable = useCallback(
+    (id, patch) => {
+      const updated = storageService.updateReceivable(id, patch);
+      if (!updated) return;
+      setReceivables((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      markMutated();
+    },
+    [markMutated]
+  );
 
   const toggleReceivableSettled = useCallback(
     (id) => {
@@ -191,6 +359,7 @@ export function ExpenseProvider({ children }) {
       const updated = storageService.updateReceivable(id, { status: nextStatus });
       if (!updated) return;
       setReceivables((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      markMutated();
 
       if (nextStatus === 'settled') {
         showUndo({
@@ -199,27 +368,33 @@ export function ExpenseProvider({ children }) {
             const reverted = storageService.updateReceivable(id, { status: 'pending' });
             if (reverted) {
               setReceivables((curr) => curr.map((item) => (item.id === id ? reverted : item)));
+              markMutated();
             }
           },
         });
       }
     },
-    [receivables, showUndo]
+    [receivables, showUndo, markMutated]
   );
 
-  const markReceivableReminded = useCallback((id) => {
-    const updated = storageService.updateReceivable(id, {
-      lastRemindedAt: new Date().toISOString(),
-    });
-    if (!updated) return;
-    setReceivables((prev) => prev.map((item) => (item.id === id ? updated : item)));
-  }, []);
+  const markReceivableReminded = useCallback(
+    (id) => {
+      const updated = storageService.updateReceivable(id, {
+        lastRemindedAt: new Date().toISOString(),
+      });
+      if (!updated) return;
+      setReceivables((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      markMutated();
+    },
+    [markMutated]
+  );
 
   const deleteReceivable = useCallback(
     (id) => {
       const removed = storageService.deleteReceivable(id);
       if (!removed) return;
       setReceivables((prev) => prev.filter((item) => item.id !== id));
+      markMutated();
       showUndo({
         message: `Removed ${removed.personName}'s due (${formatCurrency(
           removed.amount,
@@ -232,10 +407,11 @@ export function ExpenseProvider({ children }) {
             storageService.saveReceivables(restored);
             return restored;
           });
+          markMutated();
         },
       });
     },
-    [settings.currency, showUndo]
+    [settings.currency, showUndo, markMutated]
   );
 
   const toggleSampleData = useCallback(() => {
@@ -276,7 +452,8 @@ export function ExpenseProvider({ children }) {
     const nextSettings = { ...settings, sampleDataLoaded: enabling };
     storageService.saveSettings(nextSettings);
     setSettings(nextSettings);
-  }, [settings, transactions, receivables, budgets.monthlyTotal]);
+    markMutated();
+  }, [settings, transactions, receivables, budgets.monthlyTotal, markMutated]);
 
   const importBackupData = useCallback(
     (backupPayload) => {
@@ -286,9 +463,10 @@ export function ExpenseProvider({ children }) {
       setReceivables(result.receivables);
       setBudgets(result.budgets);
       setSettings(result.settings);
+      markMutated();
       return result;
     },
-    [syncStorageDiagnostics]
+    [syncStorageDiagnostics, markMutated]
   );
 
   const clearAllData = useCallback(() => {
@@ -305,7 +483,8 @@ export function ExpenseProvider({ children }) {
     setBudgets(freshBudgets);
     setSettings(freshSettings);
     dismissToast();
-  }, [settings.theme, dismissToast, syncStorageDiagnostics]);
+    markMutated();
+  }, [settings.theme, dismissToast, syncStorageDiagnostics, markMutated]);
 
   const value = useMemo(
     () => ({
@@ -315,6 +494,15 @@ export function ExpenseProvider({ children }) {
       settings,
       storageReady,
       storageError,
+      syncPin,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      syncBannerDismissed,
+      connectSyncPin,
+      forceSyncNow,
+      disconnectSyncPin,
+      dismissSyncBanner,
       toast,
       triggerUndo,
       dismissToast,
@@ -341,6 +529,15 @@ export function ExpenseProvider({ children }) {
       settings,
       storageReady,
       storageError,
+      syncPin,
+      syncStatus,
+      syncError,
+      lastSyncedAt,
+      syncBannerDismissed,
+      connectSyncPin,
+      forceSyncNow,
+      disconnectSyncPin,
+      dismissSyncBanner,
       toast,
       triggerUndo,
       dismissToast,

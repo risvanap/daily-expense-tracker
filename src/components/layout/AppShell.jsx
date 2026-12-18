@@ -15,6 +15,8 @@ export function AppShell({
   onToggleSampleData,
   onOpenQuickAdd,
   onOpenSettings,
+  onOpenSyncModal,
+  syncStatus,
   children,
 }) {
   return (
@@ -47,6 +49,8 @@ export function AppShell({
           onToggleTheme={onToggleTheme}
           onOpenQuickAdd={onOpenQuickAdd}
           onOpenSettings={onOpenSettings}
+          onOpenSyncModal={onOpenSyncModal}
+          syncStatus={syncStatus}
           currency={currency}
         />
 

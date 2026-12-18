@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, Sun, Moon, Database, Trash2, Download, Upload, Globe, AtSign, HardDrive } from 'lucide-react';
+import { X, Sun, Moon, Database, Trash2, Download, Upload, Globe, AtSign, HardDrive, Cloud } from 'lucide-react';
 import { CURRENCIES } from '../../utils/constants';
 import { exportTransactionsToCsv } from '../../utils/csvExport';
 import { storageService } from '../../services/storageService';
@@ -15,6 +15,9 @@ export function SettingsModal({
   onToggleSampleData,
   onImportBackup,
   onClearAllData,
+  syncPin,
+  syncStatus,
+  onOpenSyncModal,
   transactions,
 }) {
   const isMobile = useMediaQuery('(max-width: 639px)');
@@ -112,6 +115,35 @@ export function SettingsModal({
             </div>
 
             <div className="mt-5 space-y-4">
+              {/* Cloud Sync Card */}
+              <div className="flex items-center justify-between rounded-xl border border-accent-primary/25 bg-accent-primary-tint/40 px-3.5 py-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Cloud className="h-4 w-4 shrink-0 text-accent-primary" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink-primary">
+                      Cloud Sync (Neon Postgres)
+                    </p>
+                    <p className="text-[11px] text-ink-secondary truncate">
+                      {syncPin
+                        ? syncStatus === 'error'
+                          ? 'Linked — retry sync needed'
+                          : 'Active — synced across devices'
+                        : 'Not linked — set Sync PIN to save across devices'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSyncModal?.();
+                  }}
+                  className="shrink-0 rounded-control bg-accent-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-primary-hover"
+                >
+                  {syncPin ? 'Manage PIN' : 'Set Sync PIN'}
+                </button>
+              </div>
+
               {/* Currency Switcher */}
               <div className="rounded-xl border border-border-subtle bg-surface-subtle/50 p-3.5">
                 <label
