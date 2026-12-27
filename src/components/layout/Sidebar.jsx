@@ -172,6 +172,12 @@ export function Sidebar({
           <Settings className="h-4 w-4 shrink-0" />
           {!collapsed && <span>Settings</span>}
         </button>
+
+        {!collapsed && (
+          <p className="px-3 pt-2 text-[11px] text-ink-muted">
+            Developed by <span className="font-medium text-ink-secondary">Rishvan A P</span>
+          </p>
+        )}
       </div>
     </aside>
   );

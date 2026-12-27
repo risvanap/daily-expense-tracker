@@ -54,9 +54,13 @@ export function AppShell({
           currency={currency}
         />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 pb-24 sm:px-6 md:pb-8 lg:px-8">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 pb-4 sm:px-6 lg:px-8">
           {children}
         </main>
+
+        <footer className="mx-auto w-full max-w-[1440px] px-4 pb-24 pt-2 text-center text-xs text-ink-muted sm:px-6 md:pb-6 lg:px-8">
+          Developed by <span className="font-medium text-ink-secondary">Rishvan A P</span>
+        </footer>
       </div>
 
       <MobileNav

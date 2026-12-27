@@ -321,6 +321,10 @@ export function SettingsModal({
                   </div>
                 )}
               </div>
+
+              <p className="pt-1 text-center text-[11px] text-ink-muted">
+                Developed by <span className="font-medium text-ink-secondary">Rishvan A P</span>
+              </p>
             </div>
           </motion.div>
         </div>
